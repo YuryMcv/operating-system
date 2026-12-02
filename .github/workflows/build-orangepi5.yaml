@@ -1,0 +1,79 @@
+name: Build & Release Orange Pi 5 HAOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      board:
+        description: 'Target board profile'
+        required: true
+        default: 'orangepi5'
+        type: choice
+        options:
+          - orangepi5
+          - orangepi5-618
+      publish_release:
+        description: 'Create GitHub Release with images'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Prepare output directory
+        run: mkdir -p output
+
+      - name: Build HAOS image
+        run: |
+          docker build -t haos-builder .
+          docker run --rm --privileged \
+            -v "$PWD:/build" \
+            -w /build \
+            haos-builder \
+            make "${{ inputs.board }}"
+
+      - name: Collect release files
+        id: files
+        run: |
+          mkdir -p release_assets
+          cp -v output/images/*.img.xz release_assets/ || true
+          cp -v output/images/*.raucb release_assets/ || true
+          cp -v output/build/uboot-*/u-boot-rockchip-spi.bin release_assets/u-boot-rockchip-spi-${{ inputs.board }}.bin || true
+          ls -lh release_assets/
+          VERSION=$(ls release_assets/*.img.xz | head -n1 | sed -E 's/.*haos_[^-]+-([0-9]+\.[0-9]+[^.]*).*/\1/')
+          echo "version=${VERSION:-dev}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: haos-${{ inputs.board }}-${{ steps.files.outputs.version }}
+          path: release_assets/*
+          retention-days: 14
+
+      - name: Create GitHub Release
+        if: ${{ inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.board }}-${{ steps.files.outputs.version }}-${{ github.run_number }}
+          name: "HAOS ${{ steps.files.outputs.version }} (${{ inputs.board }})"
+          body: |
+            Automated Home Assistant OS build for **${{ inputs.board }}**.
+            - Bootloader: U-Boot 2026.04 (SPI + NVMe cold-boot delay patch)
+            - Storage: Direct NVMe boot supported
+          files: release_assets/*
