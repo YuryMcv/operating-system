@@ -1,0 +1,30 @@
+--- a/drivers/pci/pcie_dw_rockchip.c	2026-12-01 09:01:01.923470443 +0000
++++ b/drivers/pci/pcie_dw_rockchip.c	2026-12-01 09:01:01.939905812 +0000
+@@ -270,16 +270,17 @@
+ 	mdelay(100);
+ 	if (dm_gpio_is_valid(&priv->rst_gpio))
+ 		dm_gpio_set_value(&priv->rst_gpio, 1);
++		mdelay(200); dm_gpio_set_value(&priv->rst_gpio, 0); mdelay(100); dm_gpio_set_value(&priv->rst_gpio, 1);
+ 
+ 	/* Check if the link is up or not */
+-	for (retries = 0; retries < 10; retries++) {
++	for (retries = 0; retries < 30; retries++) {
+ 		if (is_link_up(priv))
+ 			break;
+ 
+ 		mdelay(100);
+ 	}
+ 
+-	if (retries >= 10) {
++	if (retries >= 30) {
+ 		dev_err(priv->dw.dev, "PCIe-%d Link Fail\n",
+ 			dev_seq(priv->dw.dev));
+ 		return -EIO;
+@@ -309,6 +310,7 @@
+ 		dev_err(dev, "failed to enable vpcie3v3 (ret=%d)\n", ret);
+ 		return ret;
+ 	}
++	mdelay(500);
+ 
+ 	ret = generic_phy_init(&priv->phy);
+ 	if (ret) {
